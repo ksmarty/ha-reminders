@@ -81,6 +81,7 @@ class ReminderScheduler:
         self._timers: dict[str, Callable[[], None]] = {}
         self._zone_unsub: Callable[[], None] | None = None
         self._zone_persons: set[str] = set()
+        self._publishing = False
         self._unsubs: list[Callable[[], None]] = []
         self._unsubs.append(coordinator.async_add_listener(self._handle_data_change))
 
@@ -104,7 +105,20 @@ class ReminderScheduler:
     # ------------------------------------------------------------------
     def _handle_data_change(self) -> None:
         """Coordinator data changed; rebuild schedule asynchronously."""
+        if self._publishing:
+            # Triggered by the refresh at the end of a reschedule — the
+            # schedule is already current.
+            return
         self._hass.async_create_task(self.async_reschedule())
+
+    @staticmethod
+    def _set_next_fire(
+        runtime: dict[str, Any], event: datetime | None
+    ) -> bool:
+        """Write next_fire and report whether it changed."""
+        changed = runtime.get("next_fire") != event
+        runtime["next_fire"] = event
+        return changed
 
     async def async_reschedule(self) -> None:
         """Cancel all timers and schedule fresh ones from current data."""
@@ -114,9 +128,16 @@ class ReminderScheduler:
 
         now_local = dt_util.now().replace(tzinfo=None)
         persons: set[str] = set()
+        next_fire_changed = False
 
         for reminder in self._coordinator.data:
             runtime = self._coordinator.runtime_of(reminder.id)
+
+            if not reminder.enabled:
+                # A disabled reminder must not fire — including time reminders,
+                # which used to stay armed and notify anyway.
+                next_fire_changed |= self._set_next_fire(runtime, None)
+                continue
 
             if reminder.is_zone_trigger():
                 persons.update(reminder.person_entity_ids)
@@ -124,16 +145,15 @@ class ReminderScheduler:
                 # Zone reminders have no scheduled occurrence, but an active
                 # cycle (snooze / resend) still needs its timer.
                 event, kind = self._pending_cycle_event(runtime, now_local)
-                runtime["next_fire"] = event
+                next_fire_changed |= self._set_next_fire(runtime, event)
                 if event is not None:
                     self._start_timer(reminder.id, event, kind)
                 continue
 
             event, kind = self._next_time_event(reminder, runtime, now_local)
+            next_fire_changed |= self._set_next_fire(runtime, event)
             if event is None:
-                runtime["next_fire"] = None
                 continue
-            runtime["next_fire"] = event
             self._start_timer(reminder.id, event, kind)
 
         # Daily rollover: re-evaluate tomorrow so sensor next_fire / schedules
@@ -144,6 +164,16 @@ class ReminderScheduler:
         self._start_timer("__rollover", midnight, KIND_ROLLOVER)
 
         await self._ensure_zone_listener(persons)
+
+        if next_fire_changed and not self._publishing:
+            # next_fire is exposed through describe(); without pushing the new
+            # value a freshly created/edited reminder showed no (or the stale)
+            # fire time in the card until something else refreshed.
+            self._publishing = True
+            try:
+                self._coordinator.async_refresh()
+            finally:
+                self._publishing = False
 
     @staticmethod
     def _pending_cycle_event(

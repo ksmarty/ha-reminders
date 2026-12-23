@@ -49,11 +49,27 @@ from .const import (
     TRIGGER_ZONE_LEAVE,
 )
 from .models import Reminder, compute_status
-from .scheduler import KIND_OCCURRENCE, ReminderScheduler
+from .scheduler import KIND_OCCURRENCE, KIND_SNOOZE, ReminderScheduler
 from .store import ReminderStore
 from .util import as_list, local_now
 
 _LOGGER = logging.getLogger(__name__)
+
+# Fields whose change alters when a time reminder fires; editing any of them
+# re-arms a completed reminder the same way editing a zone reminder does.
+_SCHEDULE_FIELDS = (
+    "trigger_type",
+    "time",
+    "start_date",
+    "stop_date",
+    "every_x_days",
+    "exclude_days_of_week",
+    "time_window_start",
+    "time_window_end",
+    "zone_entity_id",
+    "person_entity_ids",
+    "one_shot",
+)
 
 
 def _naive_now() -> datetime:
@@ -103,6 +119,16 @@ class ReminderCoordinator(DataUpdateCoordinator[list[Reminder]]):
     @property
     def options(self) -> dict[str, Any]:
         return dict(self._options)
+
+    def update_options(self, options: Mapping[str, Any]) -> None:
+        """Apply edited config-entry options without reloading the entry.
+
+        Options are read live (default notify target, icon, snooze delays at
+        create/send time), so replacing the mapping is enough; without the
+        entry's update listener an options-flow edit never reached the running
+        coordinator and only took effect after a restart.
+        """
+        self._options = dict(options or {})
 
     @property
     def default_icon(self) -> str:
@@ -172,6 +198,12 @@ class ReminderCoordinator(DataUpdateCoordinator[list[Reminder]]):
         """Create a reminder applying global defaults; returns its id."""
         data = dict(self._defaults_for(payload))
         data.update(payload)
+        # An explicitly passed empty string overwrites the default, so fall
+        # back to the configured default rather than failing validation.
+        if not str(data.get("notify_service") or "").strip():
+            default_service = self._options.get(CONF_DEFAULT_NOTIFY_SERVICE)
+            if default_service:
+                data["notify_service"] = default_service
         # Metadata for ordering ("time added"); stamped once and never edited.
         if not data.get("created_at"):
             data["created_at"] = _naive_now().isoformat()
@@ -203,10 +235,26 @@ class ReminderCoordinator(DataUpdateCoordinator[list[Reminder]]):
             raise HomeAssistantError(str(err)) from err
         index = self._reminders.index(reminder)
         self._reminders[index] = updated
+        before = reminder.to_dict()
+        after = updated.to_dict()
+        runtime = self.runtime_of(reminder_id)
         if updated.is_zone_trigger():
             # Editing a completed zone reminder re-arms it, so it fires again
             # on the next arrival (the documented way to reuse it).
-            self._clear_completed(self.runtime_of(reminder_id))
+            self._clear_completed(runtime)
+        elif any(
+            before.get(key) != after.get(key) for key in _SCHEDULE_FIELDS
+        ):
+            # A changed time/schedule takes over from a finished one: without
+            # this an edited one-shot stayed completed and never fired again.
+            self._clear_completed(runtime)
+        if any(
+            before.get(key) != after.get(key)
+            for key in ("trigger_type", "zone_entity_id", "person_entity_ids")
+        ):
+            # Membership was tracked against the old zone/persons; re-seed it
+            # from the current states on the next reschedule.
+            runtime.pop("zone_membership", None)
         self._warn_if_broadcast_target(updated)
         await self._persist_and_refresh()
 
@@ -225,9 +273,20 @@ class ReminderCoordinator(DataUpdateCoordinator[list[Reminder]]):
         if reminder is None:
             raise HomeAssistantError(f"Unknown reminder id: {reminder_id}")
         reminder.enabled = bool(enabled)
+        runtime = self.runtime_of(reminder_id)
         if enabled:
             # Re-arm a completed cycle when re-enabled.
-            self._clear_completed(self.runtime_of(reminder_id))
+            self._clear_completed(runtime)
+        else:
+            # A disabled reminder keeps no pending delivery: drop the cycle so
+            # re-enabling starts clean instead of firing a stale snooze/resend.
+            runtime["cycle_active"] = False
+            runtime.pop("snooze_until", None)
+            runtime.pop("next_resend", None)
+            # Re-seed zone membership on re-enable so a person who moved while
+            # the reminder was off does not trigger a stale transition.
+            runtime.pop("zone_membership", None)
+            runtime["next_fire"] = None
         await self._persist_and_refresh()
 
     async def async_snooze(self, reminder_id: str, minutes: int) -> None:
@@ -244,6 +303,9 @@ class ReminderCoordinator(DataUpdateCoordinator[list[Reminder]]):
         if reminder is None:
             raise HomeAssistantError(f"Unknown reminder id: {reminder_id}")
         runtime = self.runtime_of(reminder_id)
+        # A snooze is the user asking to be reminded again, so the reminder
+        # leaves the completed state and comes back as snoozed until it fires.
+        self._clear_completed(runtime)
         runtime["snooze_until"] = _naive_now() + timedelta(minutes=int(minutes))
         runtime.pop("next_resend", None)
         runtime["cycle_active"] = True
@@ -412,14 +474,19 @@ class ReminderCoordinator(DataUpdateCoordinator[list[Reminder]]):
     ) -> None:
         """A timer fired: start/resume the notification loop for a reminder."""
         reminder = self.get(reminder_id)
-        if reminder is None:
+        if reminder is None or not reminder.enabled:
             return
         runtime = self.runtime_of(reminder_id)
 
         runtime.pop("snooze_until", None)
         if kind == KIND_OCCURRENCE:
             self._clear_completed(runtime)
-            runtime["one_shot_fired"] = False
+        elif kind == KIND_SNOOZE:
+            # A snooze is a fresh, explicitly requested delivery: the previous
+            # cycle's count must not swallow it (with the default count of 1
+            # the guard below closed the cycle and nothing was re-sent).
+            runtime["notified_count"] = 0
+            runtime["cycle_active"] = True
 
         if runtime.get("cycle_active") and runtime.get("notified_count", 0) >= (
             reminder.notification_count
@@ -446,6 +513,7 @@ class ReminderCoordinator(DataUpdateCoordinator[list[Reminder]]):
             # Single delivery: send once, then close the cycle.
             runtime["one_shot_fired"] = True
             runtime["completed"] = True
+            runtime["completed_at"] = _naive_now().isoformat()
             runtime["cycle_active"] = False
             runtime["next_fire"] = None
             runtime.pop("next_resend", None)
@@ -613,7 +681,11 @@ class ReminderCoordinator(DataUpdateCoordinator[list[Reminder]]):
             domain, service_name = service.split(".", 1)
             data = action.get("data") or action.get("service_data") or {}
             try:
-                await self.hass.services.async_call(domain, service_name, data)
+                # blocking=True so a failing action is caught and logged here
+                # (a fire-and-forget call reports its error elsewhere).
+                await self.hass.services.async_call(
+                    domain, service_name, data, blocking=True
+                )
             except Exception:  # noqa: BLE001 - never let one bad action break ack
                 _LOGGER.exception("Acknowledge action failed for %s", reminder.id)
 
@@ -645,9 +717,12 @@ class ReminderCoordinator(DataUpdateCoordinator[list[Reminder]]):
 
     @staticmethod
     def _clear_completed(runtime: dict[str, Any]) -> None:
-        """Re-arm a reminder: the flag and its timestamp always move together."""
+        """Re-arm a reminder: the flag, its timestamp and the fired-one-shot
+        marker always move together — leaving `one_shot_fired` behind made a
+        re-enabled one-shot look completed and never fire again."""
         runtime["completed"] = False
         runtime.pop("completed_at", None)
+        runtime["one_shot_fired"] = False
 
     def _durable_runtime(self) -> dict[str, dict[str, Any]]:
         """The part of the runtime state that is written to storage.

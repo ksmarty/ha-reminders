@@ -182,6 +182,9 @@ async def async_send_reminder(
             "message": reminder.message or reminder.title,
             "data": build_reminder_data(reminder, default_icon),
         },
+        # Blocking so a rejected send reaches the caller: the coordinator's
+        # failure path (and `async_notify_once`'s error) depends on it.
+        blocking=True,
     )
 
 
@@ -255,6 +258,7 @@ async def async_send_acknowledged(
             or f"{acknowledged_by} acknowledged: {reminder.title}",
             "data": {key: value for key, value in data.items() if value},
         },
+        blocking=True,
     )
 
 CLEAR_MESSAGE = "clear_notification"
