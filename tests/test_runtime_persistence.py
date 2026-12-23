@@ -306,3 +306,119 @@ def test_legacy_v1_payload_is_migrated(legacy) -> None:
     assert legacy["status"] == "scheduled"
     assert legacy["stored_version"] == 2
     assert legacy["stored_payload_keys"] == ["reminders", "runtime"]
+
+
+async def _run_snooze_persist(tmp_path) -> dict:
+    """A pending snooze must survive a reload as a snooze, not vanish."""
+    from custom_components.ha_reminders.coordinator import (  # noqa: PLC0415
+        KIND_SNOOZE,
+    )
+
+    hass = _new_hass(str(tmp_path))
+    sent: list[dict] = []
+
+    async def _fake_notify(call) -> None:  # noqa: ANN001
+        sent.append(dict(call.data))
+
+    hass.services.async_register("notify", "mobile_app_test", _fake_notify)
+
+    out: dict[str, object] = {}
+    coordinator, scheduler, unsub = await _load_entry(hass)
+    try:
+        reminder_id = await coordinator.async_create(
+            {
+                "title": "Stretch",
+                "message": "Stand up",
+                "notify_service": "notify.mobile_app_test",
+                "trigger_type": "time",
+                "time": "23:59",
+                "one_shot": True,
+            }
+        )
+        await coordinator.async_notify_fired(reminder_id)
+        out["status_after_first"] = coordinator.describe(
+            coordinator.get(reminder_id)
+        )["status"]
+        await coordinator.async_snooze(reminder_id, 5)
+        out["status_snoozed"] = coordinator.describe(
+            coordinator.get(reminder_id)
+        )["status"]
+
+        unsub()
+        await coordinator.async_shutdown()
+        coordinator, scheduler, unsub = await _load_entry(hass)
+
+        described = coordinator.describe(coordinator.get(reminder_id))
+        out["status_after_reload"] = described["status"]
+        out["snooze_until_after_reload"] = described["snooze_until"]
+        out["armed_after_reload"] = reminder_id in scheduler._timers  # noqa: SLF001
+
+        await coordinator.async_notify_fired(reminder_id, kind=KIND_SNOOZE)
+        out["sent_after_snooze_fire"] = len(sent)
+        out["status_after_snooze_fire"] = coordinator.describe(
+            coordinator.get(reminder_id)
+        )["status"]
+        return out
+    finally:
+        unsub()
+        await coordinator.async_shutdown()
+        await hass.async_stop()
+
+
+async def _run_unacked_one_shot(tmp_path) -> dict:
+    """A delivered-but-unacknowledged one-shot must not re-arm on reload."""
+    hass = _new_hass(str(tmp_path))
+
+    async def _fake_notify(call) -> None:  # noqa: ANN001
+        pass
+
+    hass.services.async_register("notify", "mobile_app_test", _fake_notify)
+
+    out: dict[str, object] = {}
+    coordinator, scheduler, unsub = await _load_entry(hass)
+    try:
+        reminder_id = await coordinator.async_create(
+            {
+                "title": "Call mom",
+                "notify_service": "notify.mobile_app_test",
+                "trigger_type": "time",
+                "time": "23:59",
+                "one_shot": True,
+            }
+        )
+        await coordinator.async_notify_fired(reminder_id)
+        out["status_before"] = coordinator.describe(
+            coordinator.get(reminder_id)
+        )["status"]
+
+        unsub()
+        await coordinator.async_shutdown()
+        coordinator, scheduler, unsub = await _load_entry(hass)
+
+        out["status_after"] = coordinator.describe(
+            coordinator.get(reminder_id)
+        )["status"]
+        out["armed_after"] = reminder_id in scheduler._timers  # noqa: SLF001
+        return out
+    finally:
+        unsub()
+        await coordinator.async_shutdown()
+        await hass.async_stop()
+
+
+def test_pending_snooze_survives_a_reload(tmp_path) -> None:
+    state = asyncio.run(_run_snooze_persist(tmp_path))
+    assert state["status_after_first"] == "active"
+    assert state["status_snoozed"] == "snoozed"
+    assert state["status_after_reload"] == "snoozed"
+    assert state["snooze_until_after_reload"] is not None
+    assert state["armed_after_reload"] is True
+    assert state["sent_after_snooze_fire"] == 2
+    assert state["status_after_snooze_fire"] == "active"
+
+
+def test_unacknowledged_one_shot_stays_active_across_a_reload(tmp_path) -> None:
+    state = asyncio.run(_run_unacked_one_shot(tmp_path))
+    assert state["status_before"] == "active"
+    assert state["status_after"] == "active"
+    assert state["armed_after"] is False

@@ -108,8 +108,17 @@ class ReminderCoordinator(DataUpdateCoordinator[list[Reminder]]):
             if state is None:
                 continue
             for key in DURABLE_RUNTIME_KEYS:
-                if key in saved:
-                    state[key] = saved[key]
+                if key not in saved:
+                    continue
+                value = saved[key]
+                if key == "snooze_until" and isinstance(value, str):
+                    # JSON has no datetime: snooze_until is stored as an ISO
+                    # string (naive local time) and has to come back as one.
+                    try:
+                        value = datetime.fromisoformat(value)
+                    except ValueError:
+                        continue
+                state[key] = value
         self._rebuild_person_map()
         return self._reminders
 
@@ -510,15 +519,12 @@ class ReminderCoordinator(DataUpdateCoordinator[list[Reminder]]):
         runtime["notified_count"] = int(runtime.get("notified_count", 0)) + 1
 
         if reminder.one_shot:
-            # Single delivery: send once, then close the cycle.
+            # One-shot fires once, but the delivery only *asks* the user to
+            # act: stay armed (Active) until it is acknowledged, so Snooze and
+            # Mark done keep working instead of filing it as Completed at send
+            # time. Remaining resends (notification_count > 1) still run.
             runtime["one_shot_fired"] = True
-            runtime["completed"] = True
-            runtime["completed_at"] = _naive_now().isoformat()
-            runtime["cycle_active"] = False
             runtime["next_fire"] = None
-            runtime.pop("next_resend", None)
-            await self._persist_and_refresh()
-            return
 
         if runtime["notified_count"] < reminder.notification_count:
             runtime["next_resend"] = _naive_now() + timedelta(
@@ -732,7 +738,17 @@ class ReminderCoordinator(DataUpdateCoordinator[list[Reminder]]):
         """
         snapshot: dict[str, dict[str, Any]] = {}
         for reminder_id, state in self._runtime.items():
-            saved = {key: state[key] for key in DURABLE_RUNTIME_KEYS if key in state}
+            saved: dict[str, Any] = {}
+            for key in DURABLE_RUNTIME_KEYS:
+                value = state.get(key)
+                # Defaults carry no information and would bloat every save
+                # (and make a re-armed reminder look as if it still held a
+                # snooze or a fired marker).
+                if value is None or value is False:
+                    continue
+                saved[key] = (
+                    value.isoformat() if isinstance(value, datetime) else value
+                )
             if saved:
                 snapshot[reminder_id] = saved
         return snapshot

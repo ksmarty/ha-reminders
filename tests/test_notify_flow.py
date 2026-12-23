@@ -103,7 +103,12 @@ async def _run(tmp_path) -> None:
         # slug, which the companion app takes through `notification_icon`.
         assert data["data"]["notification_icon"] == DEFAULT_ICON
 
-        # One-shot reminders close their cycle after a single delivery.
+        # A one-shot delivery asks the user to act; it stays Active (armed,
+        # not scheduled again) until acknowledged.
+        described = coordinator.describe(coordinator.get(reminder_id))
+        assert described["status"] == "active", described
+
+        await coordinator.async_complete(reminder_id)
         described = coordinator.describe(coordinator.get(reminder_id))
         assert described["status"] == "completed", described
     finally:

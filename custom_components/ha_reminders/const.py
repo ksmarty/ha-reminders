@@ -18,9 +18,17 @@ STORAGE_KEY = DOMAIN
 # makes an acknowledged location reminder fire again on the next arrival (and
 # a one-shot reminder fire again) after any reload. `completed_at` is *when* it
 # was marked done — the sidebar panel orders its completed group by it, so it
-# has to survive a reload as well. The rest of the runtime dict is a pending
-# timer or a derived snapshot, and is rebuilt on load.
-DURABLE_RUNTIME_KEYS = ("completed", "completed_at")
+# has to survive a reload as well. `one_shot_fired` keeps a one-shot reminder
+# from being re-armed as pending after a restart while it is still waiting for
+# acknowledgement, and `snooze_until` keeps an in-flight snooze across one. The
+# rest of the runtime dict is a pending timer or a derived snapshot, and is
+# rebuilt on load.
+DURABLE_RUNTIME_KEYS = (
+    "completed",
+    "completed_at",
+    "one_shot_fired",
+    "snooze_until",
+)
 
 # ---------------------------------------------------------------------------
 # Notification action protocol (kept compatible with the legacy blueprint)

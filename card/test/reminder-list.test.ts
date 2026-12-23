@@ -58,6 +58,19 @@ describe("collectReminders", () => {
     expect(collectReminders(hass)).toEqual([]);
   });
 
+  it("keeps only sensor entities (another integration's reminder_id is ignored)", () => {
+    const hass = hassWith({
+      "sensor.ha_reminders_real_abc12345": REMINDER,
+      "binary_sensor.other_thing": { ...REMINDER, reminder_id: "other" },
+      "calendar.other_calendar": { ...REMINDER, reminder_id: "cal" },
+    });
+
+    const reminders = collectReminders(hass);
+
+    expect(reminders).toHaveLength(1);
+    expect(reminders[0].reminder_id).toBe("abc123");
+  });
+
   it("orders active reminders before completed ones", () => {
     const hass = hassWith({
       "sensor.ha_reminders_done_11111111": {

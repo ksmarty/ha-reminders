@@ -276,8 +276,8 @@ const qt = (o, t) => {
     const a = o[l];
     let h, _, c = -1, m = 0;
     for (; m < a.length && (r.lastIndex = m, _ = r.exec(a), _ !== null); ) m = r.lastIndex, r === U ? _[1] === "!--" ? r = pt : _[1] !== void 0 ? r = ut : _[2] !== void 0 ? (kt.test(_[2]) && (s = RegExp("</" + _[2], "g")), r = A) : _[3] !== void 0 && (r = A) : r === A ? _[0] === ">" ? (r = s ?? U, c = -1) : _[1] === void 0 ? c = -2 : (c = r.lastIndex - _[2].length, h = _[1], r = _[3] === void 0 ? A : _[3] === '"' ? gt : ft) : r === gt || r === ft ? r = A : r === pt || r === ut ? r = U : (r = A, s = void 0);
-    const y = r === A && o[l + 1].startsWith("/>") ? " " : "";
-    n += r === U ? a + Bt : c >= 0 ? (i.push(h), a.slice(0, c) + Et + a.slice(c) + v + y) : a + v + (c === -2 ? l : y);
+    const $ = r === A && o[l + 1].startsWith("/>") ? " " : "";
+    n += r === U ? a + Bt : c >= 0 ? (i.push(h), a.slice(0, c) + Et + a.slice(c) + v + $) : a + v + (c === -2 ? l : $);
   }
   return [Tt(o, n + (o[e] || "<?>") + (t === 2 ? "</svg>" : t === 3 ? "</math>" : "")), i];
 };
@@ -294,14 +294,14 @@ class R {
     for (; (s = x.nextNode()) !== null && a.length < l; ) {
       if (s.nodeType === 1) {
         if (s.hasAttributes()) for (const c of s.getAttributeNames()) if (c.endsWith(Et)) {
-          const m = _[r++], y = s.getAttribute(c).split(v), V = /([.?@])?(.*)/.exec(m);
-          a.push({ type: 1, index: n, name: V[2], strings: y, ctor: V[1] === "." ? Gt : V[1] === "?" ? Kt : V[1] === "@" ? Jt : W }), s.removeAttribute(c);
+          const m = _[r++], $ = s.getAttribute(c).split(v), V = /([.?@])?(.*)/.exec(m);
+          a.push({ type: 1, index: n, name: V[2], strings: $, ctor: V[1] === "." ? Gt : V[1] === "?" ? Kt : V[1] === "@" ? Jt : W }), s.removeAttribute(c);
         } else c.startsWith(v) && (a.push({ type: 6, index: n }), s.removeAttribute(c));
         if (kt.test(s.tagName)) {
           const c = s.textContent.split(v), m = c.length - 1;
           if (m > 0) {
             s.textContent = F ? F.emptyScript : "";
-            for (let y = 0; y < m; y++) s.append(c[y], N()), x.nextNode(), a.push({ type: 2, index: ++n });
+            for (let $ = 0; $ < m; $++) s.append(c[$], N()), x.nextNode(), a.push({ type: 2, index: ++n });
             s.append(c[m], N());
           }
         }
@@ -591,7 +591,7 @@ async function de(o, t, e) {
     ...e
   });
 }
-async function $t(o, t) {
+async function yt(o, t) {
   await o.callService(O, "delete", { reminder_id: t });
 }
 async function he(o, t, e) {
@@ -622,7 +622,7 @@ function Ot(o, t, e = !1) {
 function Ut(o, t) {
   return o instanceof Error && o.message ? o.message : o?.body?.message || t;
 }
-var ue = Object.defineProperty, $ = (o, t, e, i) => {
+var ue = Object.defineProperty, y = (o, t, e, i) => {
   for (var s = void 0, n = o.length - 1, r; n >= 0; n--)
     (r = o[n]) && (s = r(t, e, s) || s);
   return s && ue(t, e, s), s;
@@ -635,7 +635,7 @@ const fe = [
   { value: "4", label: "Friday" },
   { value: "5", label: "Saturday" },
   { value: "6", label: "Sunday" }
-], yt = {
+], $t = {
   title: "Title (required)",
   subtitle: "Subtitle",
   message: "Message (optional)",
@@ -689,7 +689,7 @@ function me(o, t) {
     selector: { entity: { domain: "person", multiple: !0 } }
   })), e.push(t), e;
 }
-function $e(o) {
+function ye(o) {
   const t = [
     { name: "subtitle", selector: { text: {} } },
     { name: "user_name", selector: { text: {} } },
@@ -730,11 +730,11 @@ function $e(o) {
     { name: "acknowledge_notification_body", selector: { text: { multiline: !0 } } }
   ), t;
 }
-const K = [5, 15, 30, 45, 60], ye = "Someone", J = "Snooze for ${time}", Y = "Mark as done", X = "Someone acknowledged the notification", Q = 15, tt = 1;
+const K = [5, 15, 30, 45, 60], $e = "Someone", J = "Snooze for ${time}", Y = "Mark as done", X = "Someone acknowledged the notification", Q = 15, tt = 1;
 function ve(o) {
   if (!o) return !1;
   const t = o.snooze_delays?.length ? o.snooze_delays : K, e = (o.user_name ?? "").trim(), i = (o.trigger_type ?? "time") === "time", s = o.one_shot ?? i, n = i ? "" : o.start_date ?? "";
-  return !!((o.subtitle ?? "").trim() || e && e !== ye || s !== i || (o.every_x_days ?? 1) !== 1 || n || o.stop_date || (o.exclude_days_of_week ?? []).length > 0 || o.time_window_start || o.time_window_end || t.join(",") !== K.join(",") || (o.snooze_text ?? J) !== J || (o.acknowledge_action_title ?? Y) !== Y || (o.wait_time_if_no_action ?? Q) !== Q || (o.notification_count ?? tt) !== tt || (o.channel_importance ?? "") || (o.channel ?? "") || (o.icon ?? "") || (o.click_url ?? "") || (o.color ?? "") || (o.notification_group ?? "") || (o.acknowledge_notification_title ?? X) !== X || (o.acknowledge_notification_body ?? "").trim());
+  return !!((o.subtitle ?? "").trim() || e && e !== $e || s !== i || (o.every_x_days ?? 1) !== 1 || n || o.stop_date || (o.exclude_days_of_week ?? []).length > 0 || o.time_window_start || o.time_window_end || t.join(",") !== K.join(",") || (o.snooze_text ?? J) !== J || (o.acknowledge_action_title ?? Y) !== Y || (o.wait_time_if_no_action ?? Q) !== Q || (o.notification_count ?? tt) !== tt || (o.channel_importance ?? "") || (o.channel ?? "") || (o.icon ?? "") || (o.click_url ?? "") || (o.color ?? "") || (o.notification_group ?? "") || (o.acknowledge_notification_title ?? X) !== X || (o.acknowledge_notification_body ?? "").trim());
 }
 const nt = class nt extends C {
   constructor() {
@@ -900,7 +900,7 @@ const nt = class nt extends C {
       this._data.trigger_type ?? "time",
       this._notifyField()
     )}
-            .computeLabel=${(t) => yt[t.name] ?? t.name}
+            .computeLabel=${(t) => $t[t.name] ?? t.name}
             .computeHelper=${(t) => t.helper ?? ""}
             @value-changed=${this._valueChanged}
           ></ha-form>
@@ -913,10 +913,10 @@ const nt = class nt extends C {
             <ha-form
               .hass=${this.hass}
               .data=${this._data}
-              .schema=${$e(
+              .schema=${ye(
       this._data.trigger_type ?? "time"
     )}
-              .computeLabel=${(t) => yt[t.name] ?? t.name}
+              .computeLabel=${(t) => $t[t.name] ?? t.name}
               .computeHelper=${(t) => t.helper ?? ""}
               @value-changed=${this._valueChanged}
             ></ha-form>
@@ -957,31 +957,31 @@ nt.styles = St`
     }
   `;
 let p = nt;
-$([
+y([
   z({ attribute: !1 })
 ], p.prototype, "hass");
-$([
+y([
   z({ attribute: !1 })
 ], p.prototype, "reminder");
-$([
+y([
   z({ type: Boolean })
 ], p.prototype, "open");
-$([
+y([
   u()
 ], p.prototype, "_data");
-$([
+y([
   u()
 ], p.prototype, "_saving");
-$([
+y([
   u()
 ], p.prototype, "_error");
-$([
+y([
   u()
 ], p.prototype, "_notifyServices");
-$([
+y([
   u()
 ], p.prototype, "_advancedOpen");
-$([
+y([
   u()
 ], p.prototype, "_customised");
 customElements.get("ha-reminders-editor") || customElements.define("ha-reminders-editor", p);
@@ -1033,7 +1033,9 @@ function Se(o) {
   return `${t || "Scheduled"}${e}${i}`;
 }
 function bt(o) {
-  return o ? Object.values(o.states).filter((t) => typeof t.attributes.reminder_id == "string").map((t) => t.attributes).sort((t, e) => {
+  return o ? Object.values(o.states).filter(
+    (t) => t.entity_id.startsWith("sensor.") && typeof t.attributes.reminder_id == "string"
+  ).map((t) => t.attributes).sort((t, e) => {
     const i = (vt[D(t)] ?? 9) - (vt[D(e)] ?? 9);
     return i !== 0 ? i : String(t.title ?? "").localeCompare(String(e.title ?? ""));
   }) : [];
@@ -1134,7 +1136,7 @@ const rt = class rt extends C {
     if (!this._deleteTarget) return;
     const t = this._deleteTarget;
     await this._run(
-      () => $t(this.hass, t.id),
+      () => yt(this.hass, t.id),
       `Could not delete “${t.title}”.`
     ) && (this._deleteTarget = null);
   }
@@ -1186,7 +1188,7 @@ const rt = class rt extends C {
     const t = At(bt(this.hass)).completed;
     for (const e of t)
       await this._run(
-        () => $t(this.hass, e.id),
+        () => yt(this.hass, e.id),
         `Could not delete “${e.title}”.`
       );
   }

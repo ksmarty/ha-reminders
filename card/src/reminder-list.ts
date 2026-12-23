@@ -104,7 +104,13 @@ export function triggerText(reminder: Reminder): string {
 export function collectReminders(hass: HomeAssistant | undefined): Reminder[] {
   if (!hass) return [];
   return Object.values(hass.states)
-    .filter((state) => typeof state.attributes.reminder_id === "string")
+    // Reminders live on sensors; another integration's entity carrying a
+    // `reminder_id` attribute is not one of ours.
+    .filter(
+      (state) =>
+        state.entity_id.startsWith("sensor.") &&
+        typeof state.attributes.reminder_id === "string",
+    )
     .map((state) => state.attributes as unknown as Reminder)
     .sort((a, b) => {
       const byStatus =

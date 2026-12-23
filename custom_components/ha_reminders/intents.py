@@ -295,6 +295,13 @@ class ReminderCreateIntent(_ReminderIntent):
             fire_at = dt_util.now().replace(tzinfo=None) + timedelta(
                 minutes=duration
             )
+            if fire_at.second or fire_at.microsecond:
+                # Reminders fire on a whole minute: round up so "in 30 minutes"
+                # never fires a few seconds early (10:00:45 -> 10:31, not
+                # 10:30:00 i.e. 29m15s away).
+                fire_at = fire_at.replace(second=0, microsecond=0) + timedelta(
+                    minutes=1
+                )
             payload.update(
                 {
                     "start_date": fire_at.date().isoformat(),
@@ -303,8 +310,11 @@ class ReminderCreateIntent(_ReminderIntent):
                     "notification_count": 1,
                 }
             )
+            duration_text = (
+                int(duration) if float(duration).is_integer() else duration
+            )
             speech = (
-                f"Got it. I will remind you to {title} in {duration} minutes."
+                f"Got it. I will remind you to {title} in {duration_text} minutes."
             )
         elif time_text := _slot_text(slots, "time"):
             fire_time = parse_time_text(time_text)

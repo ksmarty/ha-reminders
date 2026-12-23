@@ -135,10 +135,10 @@ def test_snooze_delivers_even_when_notification_count_is_one(tmp_path) -> None:
     after_first, after_snooze, after_second, call_count = asyncio.run(
         _run_snooze(tmp_path)
     )
-    assert after_first == "completed"
+    assert after_first == "active"
     assert after_snooze == "snoozed"
     assert call_count == 2
-    assert after_second == "completed"
+    assert after_second == "active"
 
 
 async def _run_reenable(tmp_path):
@@ -159,7 +159,7 @@ async def _run_reenable(tmp_path):
 
 def test_reenable_rearms_a_fired_one_shot(tmp_path) -> None:
     fired_status, status, armed = asyncio.run(_run_reenable(tmp_path))
-    assert fired_status == "completed"
+    assert fired_status == "active"
     assert status == "scheduled"
     assert armed
 
@@ -170,7 +170,8 @@ async def _run_edit(tmp_path):
         rid = await coordinator.async_create(_time_payload(one_shot=True))
         await coordinator.async_notify_fired(rid)
 
-        # Editing an unrelated field keeps it completed.
+        # Editing an unrelated field keeps it as it was (active: delivered,
+        # not yet acknowledged).
         await coordinator.async_update(rid, {"message": "changed"})
         status_message_only = coordinator.describe(coordinator.get(rid))["status"]
 
@@ -191,7 +192,7 @@ def test_schedule_edit_rearms_completed_one_shot(tmp_path) -> None:
     status_message_only, status_schedule_edit, armed = asyncio.run(
         _run_edit(tmp_path)
     )
-    assert status_message_only == "completed"
+    assert status_message_only == "active"
     assert status_schedule_edit == "scheduled"
     assert armed
 

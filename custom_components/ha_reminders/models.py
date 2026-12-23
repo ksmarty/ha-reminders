@@ -429,6 +429,11 @@ def compute_status(reminder: Reminder, runtime: dict[str, Any], now: datetime) -
         return STATUS_SNOOZED
     if runtime.get("cycle_active"):
         return STATUS_ACTIVE
+    if reminder.one_shot and runtime.get("one_shot_fired"):
+        # Delivered once and waiting for the user to acknowledge it: not
+        # Completed (the task may still be undone) and not Scheduled (it will
+        # not fire on its own again).
+        return STATUS_ACTIVE
     if reminder.is_time_trigger():
         if reminder.next_occurrence(
             now, one_shot_fired=bool(runtime.get("one_shot_fired"))

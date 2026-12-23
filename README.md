@@ -78,7 +78,8 @@ section in one go.
 Marking a **repeating** reminder done only clears the occurrence that just
 fired. It stays in **Time**, showing its next date and a `· repeats` hint, so
 it is clear it will come back. A one-shot reminder — the default for a timed
-one — moves to **Completed** and stays there.
+one — is **Active** once delivered and moves to **Completed** when it is
+acknowledged, from the notification or the panel, and stays there.
 
 **Dashboard card** — on any dashboard: **Add card** → search **"HA Reminders"**
 (`type: custom:ha-reminders-card`). Both surfaces are served by the
@@ -310,9 +311,13 @@ and every value can still be overridden per reminder:
   `wait_time_if_no_action` minutes between repeats.
 - **Location reminders repeat on every arrival** until they are acknowledged;
   once marked done they stay done. To use one again, re-enable it (toggle) or
-  edit it — both re-arm it. A repeating time reminder is only done for the
-  occurrence that just fired: it stays in the list showing its next date. A
-  one-shot reminder (the default) stays done.
+  edit its schedule — both re-arm it. A repeating time reminder is only done
+  for the occurrence that just fired: it stays in the list showing its next
+  date. A one-shot reminder (the default) stays done once acknowledged;
+  editing its schedule or toggling it off and on re-arms it.
+- A pending snooze survives a Home Assistant restart and fires at its snooze
+  time; a delivered one-shot that was never acknowledged stays **Active** and
+  does not re-arm.
 - Notification groups: when anyone acknowledges, every other reminder with the
   same `notification_group` stops and its devices receive a
   "someone acknowledged" notification.
